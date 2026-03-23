@@ -1,0 +1,107 @@
+-- silentaim.lua
+-- تحميل الإعدادات من GitHub
+local config = loadstring(game:HttpGet("https://raw.githubusercontent.com/youyouyou7779-arch/FTAP-Scriptss/main/config.lua"))()
+
+local Settings = {
+    Enabled = true,
+    MaxDistance = config.MaxDistance,
+    AimPart = config.AimPart,
+    FOV = config.FOV,
+    ShowFOV = config.ShowFOV,
+    TeamCheck = config.TeamCheck,
+}
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+
+-- دائرة FOV
+local FOVCircle = Drawing.new("Circle")
+FOVCircle.Visible = Settings.ShowFOV
+FOVCircle.Radius = Settings.FOV
+FOVCircle.Color = Color3.new(1, 1, 1)
+FOVCircle.Transparency = 0.5
+FOVCircle.Thickness = 2
+
+RunService.RenderStepped:Connect(function()
+    FOVCircle.Position = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+end)
+
+-- إيجاد أقرب لاعب
+local function getClosestPlayer()
+    local closest = nil
+    local shortestDist = Settings.MaxDistance
+    local screenCenter = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+
+    for _, player in pairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer then
+            if Settings.TeamCheck and LocalPlayer.Team == player.Team then continue end
+            if not player.Character or not player.Character:FindFirstChild("HumanoidRootPart") then continue end
+            
+            local rootPart = player.Character.HumanoidRootPart
+            local pos, onScreen = Camera:WorldToViewportPoint(rootPart.Position)
+            
+            if onScreen then
+                local distToCenter = (Vector2.new(pos.X, pos.Y) - screenCenter).Magnitude
+                if distToCenter <= Settings.FOV then
+                    local worldDist = (rootPart.Position - LocalPlayer.Character.HumanoidRootPart.Position).Magnitude
+                    if worldDist < shortestDist then
+                        closest = player
+                        shortestDist = worldDist
+                    end
+                end
+            end
+        end
+    end
+    return closest
+end
+
+-- اختيار جزء الجسم
+local function getTargetPart(character)
+    if Settings.AimPart == "Head" then
+        return character:FindFirstChild("Head") or character:FindFirstChild("HumanoidRootPart")
+    elseif Settings.AimPart == "Random" then
+        local parts = {"Head", "Torso", "HumanoidRootPart", "Left Leg", "Right Leg"}
+        local selected = parts[math.random(1, #parts)]
+        return character:FindFirstChild(selected) or character:FindFirstChild("HumanoidRootPart")
+    end
+    return character:FindFirstChild("HumanoidRootPart")
+end
+
+-- تحديث الهدف
+local currentTarget = nil
+RunService.RenderStepped:Connect(function()
+    if Settings.Enabled then
+        currentTarget = getClosestPlayer()
+        if currentTarget then
+            FOVCircle.Color = Color3.new(0, 1, 0)
+        else
+            FOVCircle.Color = Color3.new(1, 1, 1)
+        end
+    else
+        currentTarget = nil
+    end
+end)
+
+-- Silent Aim
+local oldIndex
+oldIndex = hookmetamethod(game, "__index", function(self, key)
+    if Settings.Enabled and self == Camera and key == "CFrame" and not checkcaller() then
+        local realCFrame = oldIndex(self, "CFrame")
+        if currentTarget and currentTarget.Character then
+            local targetPart = getTargetPart(currentTarget.Character)
+            if targetPart then
+                return CFrame.new(realCFrame.Position, targetPart.Position)
+            end
+        end
+        return realCFrame
+    end
+    return oldIndex(self, key)
+end)
+
+game:GetService("StarterGui"):SetCore("SendNotification", {
+    Title = "Silent Aim",
+    Text = "✅ شغال",
+    Duration = 2
+})
